@@ -3,6 +3,8 @@ import {AbortError, isAbortError, throwIfAborted} from './abort_error.ts';
 import {getProtocol} from '../source/protocol_crud.ts';
 import {MessageType} from './actor_messages.ts';
 
+import type {DEMImageEncoding} from './dem_image.ts';
+
 /**
  * This is used to identify the global dispatcher id when sending a message from the worker without a target map id.
  */
@@ -73,6 +75,8 @@ export type RequestParameters = {
  */
 export type GetResourceResponse<T> = ExpiryData & {
     data: T;
+    /** Numeric grayscale metadata supplied by a raster-DEM protocol handler. */
+    demEncoding?: DEMImageEncoding;
     /** Response MIME type, retained when decoding negotiated image and vector tile formats. */
     contentType?: string | null;
 };

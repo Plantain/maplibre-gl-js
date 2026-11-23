@@ -12,6 +12,7 @@ import type {DEMData} from '../../data/dem_data.ts';
 
 export type ColorReliefUniformsType = {
     'u_image': Uniform1i;
+    'u_manual_linear': Uniform1i;
     'u_unpack': Uniform4f;
     'u_dimension': Uniform2f;
     'u_elevation_stops': Uniform1i;
@@ -22,6 +23,7 @@ export type ColorReliefUniformsType = {
 
 const colorReliefUniforms = (context: Context, locations: UniformLocations): ColorReliefUniformsType => ({
     'u_image': new Uniform1i(context, locations.u_image),
+    'u_manual_linear': new Uniform1i(context, locations.u_manual_linear),
     'u_unpack': new Uniform4f(context, locations.u_unpack),
     'u_dimension': new Uniform2f(context, locations.u_dimension),
     'u_elevation_stops': new Uniform1i(context, locations.u_elevation_stops),
@@ -38,6 +40,7 @@ const colorReliefUniformValues = (
 
     return {
         'u_image': 0,
+        'u_manual_linear': dem.storage === 'float32' && layer.paint.get('resampling') !== 'nearest' ? 1 : 0,
         'u_unpack': dem.getUnpackVector(),
         'u_dimension': [dem.stride, dem.stride],
         'u_elevation_stops': 1,

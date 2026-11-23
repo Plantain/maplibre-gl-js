@@ -1,4 +1,5 @@
 import type {ExpiryData, RequestParameters} from '../util/ajax.ts';
+import type {DEMImageEncoding, ScalarDEMImage} from '../util/dem_image.ts';
 import type {RGBAImage, AlphaImage} from '../util/image.ts';
 import type {GlyphPositions} from '../render/glyph_atlas.ts';
 import type {ImageAtlas} from '../render/image_atlas.ts';
@@ -63,7 +64,8 @@ export type OverzoomParameters = {
  * The parameters needed in order to load a DEM tile
  */
 export type WorkerDEMTileParameters = TileParameters & {
-    rawImageData: RGBAImage | ImageBitmap | ImageData;
+    rawImageData: RGBAImage | ImageBitmap | ImageData | ScalarDEMImage;
+    demEncoding?: DEMImageEncoding;
     encoding: DEMEncoding;
     redFactor: number;
     greenFactor: number;

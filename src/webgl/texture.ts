@@ -1,9 +1,10 @@
 import {premultiplyAlpha} from '../util/image.ts';
 
 import type {Context} from './context.ts';
+import type {ScalarDEMImage} from '../util/dem_image.ts';
 import type {RGBAImage, AlphaImage} from '../util/image.ts';
 
-export type TextureFormat = WebGLRenderingContextBase['RGBA'] | WebGLRenderingContextBase['ALPHA'];
+export type TextureFormat = WebGLRenderingContextBase['RGBA'] | WebGLRenderingContextBase['ALPHA'] | WebGL2RenderingContext['R16F'] | WebGL2RenderingContext['R32F'];
 export type TextureFilter = WebGLRenderingContextBase['LINEAR'] | WebGLRenderingContextBase['LINEAR_MIPMAP_NEAREST'] | WebGLRenderingContextBase['LINEAR_MIPMAP_LINEAR'] | WebGLRenderingContextBase['NEAREST'];
 export type TextureWrap = WebGLRenderingContextBase['REPEAT'] | WebGLRenderingContextBase['CLAMP_TO_EDGE'] | WebGLRenderingContextBase['MIRRORED_REPEAT'];
 
@@ -13,7 +14,7 @@ type EmptyImage = {
     data: null;
 };
 
-type DataTextureImage = RGBAImage | AlphaImage | EmptyImage;
+type DataTextureImage = RGBAImage | AlphaImage | EmptyImage | ScalarDEMImage;
 export type TextureImage = TexImageSource | DataTextureImage;
 
 function hasDataProperty(image: TextureImage): image is DataTextureImage {
@@ -83,6 +84,22 @@ export class Texture {
         context.pixelStoreUnpackFlipY.set(false);
         context.pixelStoreUnpack.set(1);
 
+        if (this.format === gl.R16F || this.format === gl.R32F) {
+            if (!hasDataProperty(image) || useMipmap) throw new Error('Scalar textures require numeric data without mipmaps');
+            const type = this.format === gl.R16F ? gl.HALF_FLOAT : gl.FLOAT;
+            context.pixelStoreUnpackPremultiplyAlpha.set(false);
+            if (resize) {
+                this.size = [width, height];
+                gl.texImage2D(gl.TEXTURE_2D, 0, this.format, width, height, 0, gl.RED, type, image.data);
+            } else {
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, position?.x || 0, position?.y || 0, width, height, gl.RED, type, image.data);
+            }
+            context.pixelStoreUnpackFlipY.setDefault();
+            context.pixelStoreUnpack.setDefault();
+            context.pixelStoreUnpackPremultiplyAlpha.setDefault();
+            return;
+        }
+
         const wantPremultiply = this.format === gl.RGBA && (options?.premultiply !== false);
 
         if (resize) {
@@ -96,7 +113,7 @@ export class Texture {
                     // #2030: raw data is premultiplied in JS
                     context.pixelStoreUnpackPremultiplyAlpha.set(false);
                     let {data} = image;
-                    if (wantPremultiply && data) data = premultiplyAlpha(data);
+                    if (wantPremultiply && data) data = premultiplyAlpha(data as Uint8Array);
                     if (data) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
                 } else {
                     context.pixelStoreUnpackPremultiplyAlpha.set(wantPremultiply);
@@ -138,7 +155,7 @@ export class Texture {
 
     private _uploadRawData(image: DataTextureImage, wantPremultiply: boolean, width: number, height: number, gl: WebGL2RenderingContext) {
         let {data} = image;
-        if (wantPremultiply && data) data = premultiplyAlpha(data);
+        if (wantPremultiply && data) data = premultiplyAlpha(data as Uint8Array);
         gl.texImage2D(gl.TEXTURE_2D, 0, this.format, width, height, 0, this.format, gl.UNSIGNED_BYTE, data);
     }
 
@@ -148,7 +165,7 @@ export class Texture {
 
     private _updateRawData(image: DataTextureImage, wantPremultiply: boolean, x: number, y: number, width: number, height: number, gl: WebGL2RenderingContext) {
         let {data} = image;
-        if (wantPremultiply && data) data = premultiplyAlpha(data);
+        if (wantPremultiply && data) data = premultiplyAlpha(data as Uint8Array);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
     }
 

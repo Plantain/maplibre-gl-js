@@ -4,7 +4,6 @@ import {Color, Interpolate, ZoomConstantExpression, type LayerSpecification, typ
 import {warnOnce} from '../../util/util.ts';
 import {Texture} from '../../webgl/texture.ts';
 import {RGBAImage} from '../../util/image.ts';
-import {packDEMData} from '../../data/dem_data.ts';
 
 import type {Context} from '../../webgl/context.ts';
 import type {Transitionable, Transitioning, PossiblyEvaluated} from '../properties.ts';
@@ -77,20 +76,18 @@ export class ColorReliefStyleLayer extends StyleLayer {
         return this.colorRampExpression != this._transitionablePaint._values['color-relief-color'].value.expression;
     }
 
-    getColorRampTextures(context: Context, maxLength: number, unpackVector: number[]): ColorRampTextures {
+    getColorRampTextures(context: Context, maxLength: number, _unpackVector?: number[]): ColorRampTextures {
         if (this.colorRampTextures && !this._colorRampChanged()) {
             return this.colorRampTextures;
         }
         const colorRamp = this._createColorRamp(maxLength);
         const colorImage = new RGBAImage({width: colorRamp.colorStops.length, height: 1});
-        const elevationImage = new RGBAImage({width: colorRamp.colorStops.length, height: 1});
+        const elevationImage = {width: colorRamp.colorStops.length, height: 1, data: new Float32Array(colorRamp.elevationStops)};
         for (let i = 0; i < colorRamp.elevationStops.length; i++) {
-            const elevationPacked = packDEMData(colorRamp.elevationStops[i], unpackVector);
-            elevationImage.setPixel(0, i, new Color(elevationPacked.r/255, elevationPacked.g/255, elevationPacked.b/255, 1));
             colorImage.setPixel(0, i, colorRamp.colorStops[i]);
         }
         this.colorRampTextures = {
-            elevationTexture: new Texture(context, elevationImage, context.gl.RGBA),
+            elevationTexture: new Texture(context, elevationImage, context.gl.R32F),
             colorTexture: new Texture(context, colorImage, context.gl.RGBA)
         };
         return this.colorRampTextures;

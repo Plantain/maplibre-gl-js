@@ -1,3 +1,4 @@
+import {readScalarDEM} from '../util/dem_image.ts';
 import {ImageRequest} from '../util/image_request.ts';
 import {ResourceType} from '../util/request_manager.ts';
 import {extend, isImageBitmap, readImageUsingVideoFrame} from '../util/util.ts';
@@ -61,6 +62,7 @@ export class RasterDEMTileSource extends RasterTileSource implements Source {
             const response = await ImageRequest.transformAndGetImage(this.map._requestManager, url, ResourceType.Tile, tile.abortController, this.map._refreshExpiredTiles, {colorSpaceConversion: 'none'}, this._imageRequestScheduling);
             delete tile.abortController;
             if (tile.aborted) {
+                if (isImageBitmap(response?.data)) response.data.close();
                 tile.state = 'unloaded';
                 return;
             }
@@ -77,12 +79,14 @@ export class RasterDEMTileSource extends RasterTileSource implements Source {
                 }
                 const img = response.data;
                 const transfer = isImageBitmap(img) && offscreenCanvasSupported();
-                const rawImageData = transfer ? img : await this.readImageNow(img);
+                const rawImageData = transfer ? img : response.demEncoding ? readScalarDEM(img, response.demEncoding, 2) : await this.readImageNow(img);
+                if (!transfer && isImageBitmap(img)) img.close();
                 const params = {
                     type: this.type,
                     uid: tile.uid,
                     source: this.id,
                     rawImageData,
+                    demEncoding: transfer ? response.demEncoding : undefined,
                     encoding: this.encoding,
                     redFactor: this.redFactor,
                     greenFactor: this.greenFactor,
@@ -91,6 +95,7 @@ export class RasterDEMTileSource extends RasterTileSource implements Source {
                 };
 
                 if (tile.actor && tile.state !== 'expired' && tile.state !== 'reloading') {
+                    if (isImageBitmap(img)) img.close();
                     return;
                 }
                 await this.dispatcher.waitForInitComplete();

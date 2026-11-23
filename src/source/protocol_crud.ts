@@ -10,7 +10,9 @@ export function getProtocol(url: string): AddProtocolAction {
  * The function passed will receive the request parameters and should return with the resulting resource.
  * `requestParameters.type` says which kind of resource is expected. A tile is an `ArrayBuffer`, for example
  * a non-compressed pbf vector tile. An image is either its encoded bytes or an `ImageBitmap`/`HTMLImageElement`,
- * which is used without decoding. See {@link AddProtocolResponseData} for every accepted shape.
+ * which is used without decoding. A raster-DEM image response may also include `demEncoding`
+ * with `{offset, scale, bitDepth}` for scalar grayscale samples. The source extracts
+ * half-float heights in metres, where `height = offset + normalizedRed * scale`. See {@link AddProtocolResponseData} for every accepted shape.
  *
  * @param customProtocol - the protocol to hook, for example 'custom'
  * @param loadFn - the function to use when trying to fetch a tile specified by the customProtocol

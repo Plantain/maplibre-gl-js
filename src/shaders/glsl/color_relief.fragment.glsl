@@ -4,6 +4,8 @@ precision highp float;
 
 uniform sampler2D u_image;
 uniform vec4 u_unpack;
+uniform vec2 u_dimension;
+uniform int u_manual_linear;
 uniform sampler2D u_elevation_stops;
 uniform sampler2D u_color_stops;
 uniform int u_color_ramp_size;
@@ -13,16 +15,23 @@ in vec2 v_pos;
 
 float getElevation(vec2 coord) {
     // Convert encoded elevation value to meters
-    vec4 data = texture(u_image, coord) * 255.0;
+    vec4 sampleValue = texture(u_image, coord);
+    if (u_manual_linear == 1) {
+        vec2 pos = coord * u_dimension - 0.5;
+        ivec2 lo = ivec2(floor(pos));
+        ivec2 hi = ivec2(u_dimension) - 1;
+        vec2 t = fract(pos);
+        sampleValue = mix(
+            mix(texelFetch(u_image, clamp(lo, ivec2(0), hi), 0), texelFetch(u_image, clamp(lo + ivec2(1, 0), ivec2(0), hi), 0), t.x),
+            mix(texelFetch(u_image, clamp(lo + ivec2(0, 1), ivec2(0), hi), 0), texelFetch(u_image, clamp(lo + ivec2(1), ivec2(0), hi), 0), t.x), t.y);
+    }
+    vec4 data = sampleValue * 255.0;
     data.a = -1.0;
     return dot(data, u_unpack);
 }
 
 float getElevationStop(int stop) {
-    // Convert encoded elevation value to meters
-    vec4 data = texelFetch(u_elevation_stops, ivec2(stop, 0), 0) * 255.0;
-    data.a = -1.0;
-    return dot(data, u_unpack);
+    return texelFetch(u_elevation_stops, ivec2(stop, 0), 0).r;
 }
 
 void main() {

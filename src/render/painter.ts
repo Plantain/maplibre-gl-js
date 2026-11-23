@@ -62,9 +62,7 @@ export class Painter {
     drawFunctions: DrawFunctions;
     context: Context;
     renderToTexture: IRenderToTexture;
-    _tileTextures: {
-        [_: number]: Texture[];
-    };
+    _tileTextures: Record<string, Texture[]>;
     /**
      * A pool of recyclable {@link RTTObject}s (textures only; the FBO is shared).
      */
@@ -454,9 +452,10 @@ export class Painter {
     static readonly MAX_TEXTURE_POOL_SIZE_PER_BUCKET = 50;
 
     saveTileTexture(texture: Texture): void {
-        const textures = this._tileTextures[texture.size[0]];
+        const key = texture.format === this.context.gl.RGBA ? String(texture.size[0]) : `${texture.size[0]}:${texture.format}`;
+        const textures = this._tileTextures[key];
         if (!textures) {
-            this._tileTextures[texture.size[0]] = [texture];
+            this._tileTextures[key] = [texture];
         } else if (textures.length < Painter.MAX_TEXTURE_POOL_SIZE_PER_BUCKET) {
             textures.push(texture);
         } else {
@@ -464,8 +463,9 @@ export class Painter {
         }
     }
 
-    getTileTexture(size: number): Texture {
-        const textures = this._tileTextures[size];
+    getTileTexture(size: number, format: number = this.context.gl.RGBA): Texture {
+        const key = format === this.context.gl.RGBA ? String(size) : `${size}:${format}`;
+        const textures = this._tileTextures[key];
         return textures && textures.length > 0 ? textures.pop() : null;
     }
 

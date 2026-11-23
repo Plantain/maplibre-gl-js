@@ -194,6 +194,7 @@ function expectSerialization(dem0: DEMData, redFactor: number, greenFactor: numb
 
         expect(serialized).toEqual({
             $name: 'DEMData',
+            storage: 'rgba8',
             uid: '0',
             dim: 4,
             stride: 8,

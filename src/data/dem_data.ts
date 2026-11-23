@@ -1,6 +1,9 @@
+import {fromHalf, toHalf, type ScalarDEMImage} from '../util/dem_image.ts';
 import {RGBAImage} from '../util/image.ts';
 import {warnOnce} from '../util/util.ts';
 import {register} from '../util/web_worker_transfer.ts';
+
+import type {TextureFormat} from '../webgl/texture.ts';
 
 /**
  * The possible DEM encoding types
@@ -22,7 +25,8 @@ export class DEMData {
     private static readonly byteViewCache = new WeakMap<DEMData, Uint8Array>();
 
     uid: string | number;
-    data: Uint32Array;
+    data: Uint32Array | Uint16Array | Float32Array;
+    storage: 'rgba8' | 'float16' | 'float32';
     stride: number;
     dim: number;
     min: number;
@@ -43,7 +47,7 @@ export class DEMData {
      * @param blueFactor - the blue channel factor used to unpack the data, used for `custom` encoding only
      * @param baseShift - the base shift used to unpack the data, used for `custom` encoding only
      */
-    constructor(uid: string | number, data: RGBAImage | ImageData, encoding: DEMEncoding, redFactor = 1.0, greenFactor = 1.0, blueFactor = 1.0, baseShift = 0.0) {
+    constructor(uid: string | number, data: RGBAImage | ImageData | ScalarDEMImage, encoding: DEMEncoding, redFactor = 1.0, greenFactor = 1.0, blueFactor = 1.0, baseShift = 0.0) {
         this.uid = uid;
         if (data.height !== data.width) throw new RangeError('DEM tiles must be square');
         if (encoding && !['mapbox', 'terrarium', 'custom'].includes(encoding)) {
@@ -52,8 +56,9 @@ export class DEMData {
         }
         this.stride = data.height;
         const dim = this.dim = data.height - 4;
-        this.data = new Uint32Array(data.data.buffer);
-        DEMData.byteViewCache.set(this, new Uint8Array(this.data.buffer));
+        this.storage = data.data instanceof Uint16Array ? 'float16' : data.data instanceof Float32Array ? 'float32' : 'rgba8';
+        this.data = this.storage === 'rgba8' ? new Uint32Array(data.data.buffer, data.data.byteOffset, data.data.byteLength / 4) : data.data as Uint16Array | Float32Array;
+        DEMData.byteViewCache.set(this, new Uint8Array(this.data.buffer, this.data.byteOffset, this.data.byteLength));
         switch (encoding) {
             case 'terrarium':
                 // unpacking formula for mapzen terrarium:
@@ -80,6 +85,11 @@ export class DEMData {
                 break;
         }
 
+        if (this.storage !== 'rgba8') {
+            this.redFactor = 1 / 255;
+            this.greenFactor = this.blueFactor = this.baseShift = 0;
+        }
+
         // in order to avoid flashing seams between tiles, here we are initially populating a 2px border of pixels around the image
         // with the data of the nearest pixel from the image. this data is eventually replaced when the tile's neighboring
         // tiles are loaded and the accurate data can be backfilled using DEMData#backfillBorder
@@ -91,13 +101,11 @@ export class DEMData {
         }
 
         // calculate min/max values
-        const pixels = this._getByteView();
         this.min = Number.MAX_SAFE_INTEGER;
         this.max = Number.MIN_SAFE_INTEGER;
         for (let x = 0; x < dim; x++) {
             for (let y = 0; y < dim; y++) {
-                const index = this._idx(x, y) * 4;
-                const ele = this._unpackAtIndex(pixels, index);
+                const ele = this.get(x, y);
                 if (ele > this.max) this.max = ele;
                 if (ele < this.min) this.min = ele;
             }
@@ -105,6 +113,8 @@ export class DEMData {
     }
 
     get(x: number, y: number): number {
+        if (this.storage === 'float16') return fromHalf(this.data[this._idx(x, y)]);
+        if (this.storage === 'float32') return this.data[this._idx(x, y)];
         const pixels = this._getByteView();
         const index = this._idx(x, y) * 4;
         return this._unpackAtIndex(pixels, index);
@@ -115,15 +125,12 @@ export class DEMData {
         const cy = Math.floor(y);
         if (cx < -1 || cx >= this.dim || cy < -1 || cy >= this.dim) throw new RangeError(`Out of range source coordinates for DEM data. x: ${x}, y: ${y}, dim: ${this.dim}`);
 
-        const pixels = this._getByteView();
-        const index = ((cy + 2) * this.stride + cx + 2) * 4;
-        const strideByteWidth = this.stride * 4;
         const tx = x - cx;
         const ty = y - cy;
-        const z00 = this._unpackAtIndex(pixels, index);
-        const z10 = this._unpackAtIndex(pixels, index + 4);
-        const z01 = this._unpackAtIndex(pixels, index + strideByteWidth);
-        const z11 = this._unpackAtIndex(pixels, index + strideByteWidth + 4);
+        const z00 = this.get(cx, cy);
+        const z10 = this.get(cx + 1, cy);
+        const z01 = this.get(cx, cy + 1);
+        const z11 = this.get(cx + 1, cy + 1);
 
         return (
             z00 * (1 - tx) * (1 - ty) +
@@ -150,12 +157,14 @@ export class DEMData {
         return packDEMData(v, this.getUnpackVector());
     }
 
-    getPixels(): RGBAImage {
+    getPixels(): RGBAImage | ScalarDEMImage {
+        if (this.storage !== 'rgba8') return {width: this.stride, height: this.stride, data: this.data as Uint16Array | Float32Array};
         return new RGBAImage({width: this.stride, height: this.stride}, this._getByteView());
     }
 
     backfillBorder(borderTile: DEMData, dx: number, dy: number): void {
         if (this.dim !== borderTile.dim) throw new Error('dem dimension mismatch');
+        if (this.storage !== borderTile.storage) this.promoteToFloat32();
 
         let xMin = dx * this.dim,
             xMax = dx * this.dim + this.dim,
@@ -180,19 +189,58 @@ export class DEMData {
                 break;
         }
 
+        const sameEncoding = this.storage === borderTile.storage && this.getUnpackVector().every((v, i) => v === borderTile.getUnpackVector()[i]);
         const ox = -dx * this.dim;
         const oy = -dy * this.dim;
         for (let y = yMin; y < yMax; y++) {
             for (let x = xMin; x < xMax; x++) {
-                this.data[this._idx(x, y)] = borderTile.data[this._idx(x + ox, y + oy)];
+                const target = this._idx(x, y);
+                if (sameEncoding) {
+                    this.data[target] = borderTile.data[borderTile._idx(x + ox, y + oy)];
+                } else {
+                    this.setHeight(target, borderTile.get(x + ox, y + oy));
+                }
             }
         }
+    }
+
+    /** Keeps neighbouring encodings exact when border samples cannot share storage. */
+    private promoteToFloat32(): void {
+        if (this.storage === 'float32') return;
+        const data = new Float32Array(this.stride * this.stride);
+        for (let y = -2; y < this.dim + 2; y++) {
+            for (let x = -2; x < this.dim + 2; x++) data[this._idx(x, y)] = this.get(x, y);
+        }
+        this.data = data;
+        this.storage = 'float32';
+        this.redFactor = 1 / 255;
+        this.greenFactor = this.blueFactor = this.baseShift = 0;
+    }
+
+    /** Selects an upload format with the same precision as CPU storage. */
+    getTextureFormat(gl: WebGL2RenderingContext): TextureFormat {
+        return this.storage === 'float16' ? gl.R16F : this.storage === 'float32' ? gl.R32F : gl.RGBA;
+    }
+
+    /** Converts a neighbouring tile's elevation into this tile's representation. */
+    private setHeight(index: number, height: number): void {
+        if (this.storage === 'float16') {
+            this.data[index] = toHalf(height);
+            return;
+        }
+        if (this.storage === 'float32') {
+            this.data[index] = height;
+            return;
+        }
+        const {r, g, b} = this.pack(height);
+        const bytes = this._getByteView();
+        bytes.set([r, g, b, 255], index * 4);
     }
 
     private _getByteView(): Uint8Array {
         let byteView = DEMData.byteViewCache.get(this);
         if (byteView?.buffer !== this.data.buffer) {
-            byteView = new Uint8Array(this.data.buffer);
+            byteView = new Uint8Array(this.data.buffer, this.data.byteOffset, this.data.byteLength);
             DEMData.byteViewCache.set(this, byteView);
         }
         return byteView;

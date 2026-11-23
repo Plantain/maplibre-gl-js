@@ -356,9 +356,13 @@ export class Terrain {
         const sourceTile = this.tileManager.getSourceTile(tileID, true);
         if (sourceTile?.dem && (!sourceTile.demTexture || sourceTile.needsTerrainPrepare)) {
             const context = this.painter.context;
-            sourceTile.demTexture ||= this.painter.getTileTexture(sourceTile.dem.stride);
+            if (sourceTile.demTexture && sourceTile.demTexture.format !== sourceTile.dem.getTextureFormat(context.gl)) {
+                sourceTile.demTexture.destroy();
+                sourceTile.demTexture = null;
+            }
+            sourceTile.demTexture ||= this.painter.getTileTexture(sourceTile.dem.stride, sourceTile.dem.getTextureFormat(context.gl));
             if (sourceTile.demTexture) sourceTile.demTexture.update(sourceTile.dem.getPixels(), {premultiply: false});
-            else sourceTile.demTexture = new Texture(context, sourceTile.dem.getPixels(), context.gl.RGBA, {premultiply: false});
+            else sourceTile.demTexture = new Texture(context, sourceTile.dem.getPixels(), sourceTile.dem.getTextureFormat(context.gl), {premultiply: false});
             sourceTile.demTexture.bind(context.gl.NEAREST, context.gl.CLAMP_TO_EDGE);
             sourceTile.needsTerrainPrepare = false;
         }

@@ -89,12 +89,16 @@ function renderColorRelief(
 
         if (!tile.demTexture || tile.needsColorReliefPrepare) {
             context.pixelStoreUnpackPremultiplyAlpha.set(false);
-            tile.demTexture ||= painter.getTileTexture(textureStride) ??
-                new Texture(context, {width: textureStride, height: textureStride, data: null}, gl.RGBA);
+            if (tile.demTexture && tile.demTexture.format !== tile.dem.getTextureFormat(gl)) {
+                tile.demTexture.destroy();
+                tile.demTexture = null;
+            }
+            tile.demTexture ||= painter.getTileTexture(textureStride, dem.getTextureFormat(gl)) ??
+                new Texture(context, {width: textureStride, height: textureStride, data: null}, dem.getTextureFormat(gl));
             tile.demTexture.update(dem.getPixels(), {premultiply: false});
             tile.needsColorReliefPrepare = false;
         }
-        tile.demTexture.bind(textureFilter, gl.CLAMP_TO_EDGE);
+        tile.demTexture.bind(dem.storage === 'float32' ? gl.NEAREST : textureFilter, gl.CLAMP_TO_EDGE);
 
         const mesh = frameRenderContext.getMeshFromTileID(coord.canonical, useBorder, true, 'raster');
 
