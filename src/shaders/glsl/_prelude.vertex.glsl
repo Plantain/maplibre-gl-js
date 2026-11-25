@@ -87,7 +87,7 @@ mat3 rotationMatrixFromAxisAngle(vec3 u, float angle) {
 // logic for terrain 3d
 
 #ifdef TERRAIN3D
-uniform sampler2D u_terrain;
+uniform highp sampler2D u_terrain;
 uniform highp sampler2D u_depth;
 layout(std140) uniform TerrainUBO {
     highp mat4 u_terrain_matrix;
@@ -136,8 +136,8 @@ float calculate_visibility(vec4 pos) {
 // grab an elevation value from a raster-dem texture
 float ele(ivec2 pos) {
     #ifdef TERRAIN3D
-        vec4 rgb = (texelFetch(u_terrain, pos, 0) * 255.0) * u_terrain_unpack;
-        return rgb.r + rgb.g + rgb.b - u_terrain_unpack.a;
+        vec3 sampleValue = texelFetch(u_terrain, pos, 0).rgb;
+        return dot(sampleValue, 255.0 * u_terrain_unpack.rgb) - u_terrain_unpack.a;
     #else
         return 0.0;
     #endif

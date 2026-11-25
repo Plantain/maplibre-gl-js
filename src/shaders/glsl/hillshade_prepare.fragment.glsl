@@ -2,7 +2,7 @@
 precision highp float;
 #endif
 
-uniform sampler2D u_image;
+uniform highp sampler2D u_image;
 in vec2 v_pos;
 
 
@@ -12,10 +12,9 @@ uniform vec4 u_unpack;
 uniform float u_log2_world_width;
 
 float getElevation(ivec2 texel) {
-    // Convert encoded elevation value to meters
-    vec4 data = texelFetch(u_image, texel, 0) * 255.0;
-    data.a = -1.0;
-    return dot(data, u_unpack);
+    // Scalar textures already contain metres. Scaling the weights keeps the sampled height in range.
+    vec3 sampleValue = texelFetch(u_image, texel, 0).rgb;
+    return dot(sampleValue, 255.0 * u_unpack.rgb) - u_unpack.a;
 }
 
 void main() {

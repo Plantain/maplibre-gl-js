@@ -2,11 +2,11 @@
 precision highp float;
 #endif
 
-uniform sampler2D u_image;
+uniform highp sampler2D u_image;
 uniform vec4 u_unpack;
 uniform vec2 u_dimension;
 uniform int u_manual_linear;
-uniform sampler2D u_elevation_stops;
+uniform highp sampler2D u_elevation_stops;
 uniform sampler2D u_color_stops;
 uniform int u_color_ramp_size;
 uniform float u_opacity;
@@ -25,9 +25,7 @@ float getElevation(vec2 coord) {
             mix(texelFetch(u_image, clamp(lo, ivec2(0), hi), 0), texelFetch(u_image, clamp(lo + ivec2(1, 0), ivec2(0), hi), 0), t.x),
             mix(texelFetch(u_image, clamp(lo + ivec2(0, 1), ivec2(0), hi), 0), texelFetch(u_image, clamp(lo + ivec2(1), ivec2(0), hi), 0), t.x), t.y);
     }
-    vec4 data = sampleValue * 255.0;
-    data.a = -1.0;
-    return dot(data, u_unpack);
+    return dot(sampleValue.rgb, 255.0 * u_unpack.rgb) - u_unpack.a;
 }
 
 float getElevationStop(int stop) {
