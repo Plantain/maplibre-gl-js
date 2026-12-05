@@ -247,6 +247,26 @@ export namespace ImageRequest {
             Object.keys(requestParameters.headers).length === 0;
 
         activeImageRequests.add(itemInQueue);
+        // A cancelled request answers at once and frees its slot even when its
+        // loader (such as a custom protocol) ignores the abort and never settles.
+        // The slot is freed after the caller's synchronous cancellations finish,
+        // so a tile cancelled later in the same loop is never started.
+        const releaseOnAbort = () => {
+            onError(new AbortError(abortController.signal.reason));
+            queueMicrotask(() => {
+                activeImageRequests.delete(itemInQueue);
+                processQueue();
+            });
+        };
+        abortController.signal.addEventListener('abort', releaseOnAbort, {once: true});
+        // A result arriving after cancellation has no consumer; close it instead.
+        const deliver = (response: GetResourceResponse<HTMLImageElement | ImageBitmap | null>) => {
+            if (!abortController.signal.aborted) {
+                onSuccess(response);
+            } else if (isImageBitmap(response.data)) {
+                response.data.close();
+            }
+        };
 
         try {
             if (!canUseHTMLImageElement && !Object.keys(requestParameters.headers).some(key => key.toLowerCase() === 'accept')) {
@@ -265,12 +285,12 @@ export namespace ImageRequest {
             if ((typeof HTMLImageElement !== 'undefined' && response.data instanceof HTMLImageElement) || isImageBitmap(response.data)) {
                 // User using addProtocol can directly return HTMLImageElement/ImageBitmap type
                 // If HtmlImageElement is used to get image then response type will be HTMLImageElement
-                onSuccess(response);
+                deliver(response);
             } else if (!response.data || response.data.byteLength === 0) {
-                onSuccess({...response, data: null});
+                deliver({...response, data: null});
             } else {
                 const img = await arrayBufferToCanvasImageSource(response.data, response.contentType, imageBitmapOptions);
-                onSuccess({
+                deliver({
                     data: img,
                     cacheControl: response.cacheControl,
                     expires: response.expires,
@@ -282,6 +302,7 @@ export namespace ImageRequest {
             delete itemInQueue.abortController;
             onError(ensureError(err));
         } finally {
+            abortController.signal.removeEventListener('abort', releaseOnAbort);
             itemInQueue.state = 'completed';
             activeImageRequests.delete(itemInQueue);
             processQueue();

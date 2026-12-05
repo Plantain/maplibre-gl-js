@@ -292,6 +292,83 @@ describe('ImageRequest', () => {
         await expect(queuedRequestPromise).rejects.toSatisfy(isAbortError);
     });
 
+    test('Cancel: a running request whose loader ignores the abort releases its slot at once', async () => {
+        const pending: Array<(response: {data: ImageBitmap}) => void> = [];
+        addProtocol('ignores-abort', () => new Promise(resolve => pending.push(resolve)));
+        try {
+            const maxRequests = config.MAX_PARALLEL_IMAGE_REQUESTS;
+            const controllers = Array.from({length: maxRequests}, () => new AbortController());
+            const running = controllers.map((controller, i) =>
+                ImageRequest.getImage({url: `ignores-abort://tile/${i}`}, controller, false));
+            await sleep(0);
+            expect(pending).toHaveLength(maxRequests);
+
+            const queued = ImageRequest.getImage({url: 'queued'}, new AbortController());
+            expect(server.requests).toHaveLength(0);
+
+            controllers[0].abort();
+            await expect(running[0]).rejects.toSatisfy(isAbortError);
+            await sleep(0);
+            expect(server.requests).toHaveLength(1);
+            expect(server.requests[0].url).toBe('queued');
+            server.requests[0].respond(200);
+            await queued;
+
+            // The loader finishing later neither revives the request nor leaks its bitmap.
+            const late = new ImageBitmap();
+            pending[0]({data: late});
+            await sleep(0);
+            expect(late.close).toHaveBeenCalled();
+            await expect(running[0]).rejects.toSatisfy(isAbortError);
+
+            const bitmap = new ImageBitmap();
+            pending[1]({data: bitmap});
+            await expect(running[1]).resolves.toMatchObject({data: bitmap});
+            expect(bitmap.close).not.toHaveBeenCalled();
+            for (const controller of controllers.slice(2)) controller.abort();
+            await Promise.allSettled(running);
+        } finally {
+            removeProtocol('ignores-abort');
+        }
+    });
+
+    test('Cancel: requests cancelled together never start one another', async () => {
+        addProtocol('ignores-abort', () => new Promise(() => {}));
+        try {
+            const maxRequests = config.MAX_PARALLEL_IMAGE_REQUESTS;
+            const running = Array.from({length: maxRequests}, () => new AbortController());
+            for (const [i, controller] of running.entries()) {
+                ImageRequest.getImage({url: `ignores-abort://tile/${i}`}, controller, false).catch(() => {});
+            }
+            await sleep(0);
+            const queued = Array.from({length: 4}, () => new AbortController());
+            const queuedRequests = queued.map((controller, i) =>
+                ImageRequest.getImage({url: `queued-${i}`}, controller));
+
+            // Like TileManager.clearTiles: one synchronous loop over a removed source.
+            for (const controller of [...running, ...queued]) controller.abort();
+            for (const request of queuedRequests) await expect(request).rejects.toSatisfy(isAbortError);
+            await sleep(0);
+            expect(server.requests).toHaveLength(0);
+        } finally {
+            removeProtocol('ignores-abort');
+        }
+    });
+
+    test('Cancel: a running request still rejects after the queue was reset', async () => {
+        addProtocol('ignores-abort', () => new Promise(() => {}));
+        try {
+            const controller = new AbortController();
+            const request = ImageRequest.getImage({url: 'ignores-abort://tile'}, controller, false);
+            await sleep(0);
+            ImageRequest.resetRequestQueue();
+            controller.abort();
+            await expect(request).rejects.toSatisfy(isAbortError);
+        } finally {
+            removeProtocol('ignores-abort');
+        }
+    });
+
     test('getImage sends accept/webp header', async () => {
         server.respondWith((request) => {
             expect(request.requestHeaders.accept).toContain('image/webp');
